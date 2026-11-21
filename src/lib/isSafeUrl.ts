@@ -72,3 +72,38 @@ function isSafeIPv6(host: string): boolean {
 
   return true
 }
+
+/**
+ * fetch() wrapper that checks isSafeUrl() at every redirect hop, preventing
+ * SSRF via open-redirect chains (e.g. public URL → 169.254.169.254).
+ *
+ * Throws if any URL in the chain fails isSafeUrl(), or if more than
+ * MAX_REDIRECTS hops are needed.
+ */
+const MAX_REDIRECTS = 5
+
+export async function safeFetch(
+  input: string,
+  init?: Omit<RequestInit, 'redirect'>
+): Promise<Response> {
+  let url = input
+  let hops = 0
+
+  while (true) {
+    if (!isSafeUrl(url)) {
+      throw new Error(`SSRF: blocked URL ${url}`)
+    }
+
+    const res = await fetch(url, { ...init, redirect: 'manual' })
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location')
+      if (!location) return res
+      if (++hops > MAX_REDIRECTS) throw new Error('SSRF: too many redirects')
+      url = new URL(location, url).href
+      continue
+    }
+
+    return res
+  }
+}
