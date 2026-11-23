@@ -4,6 +4,7 @@ import { createServiceRoleClient } from '@/lib/supabase/admin'
 import { generateBackground } from '@/lib/fal/generate'
 import { generateOptimizedPrompt } from '@/lib/fal/prompt'
 import { proxyImageToFalStorage } from '@/lib/fal/imageProxy'
+import { isSafeUrl } from '@/lib/isSafeUrl'
 import { renderTemplate } from '@/lib/templates'
 import type { TemplateData } from '@/lib/templates'
 import { SLOT_DEFINITIONS, type SlotId } from '@/lib/templates/types'
@@ -154,6 +155,7 @@ export async function POST(
     // We rotate images across slots so each gets a different product photo for visual variety.
     const proxiedProductImages: string[] = []
     for (const img of productImages.slice(0, 5)) {
+      if (!isSafeUrl(img)) continue
       try {
         const proxied = await proxyImageToFalStorage(img)
         proxiedProductImages.push(proxied)
@@ -353,12 +355,21 @@ export async function POST(
     const successCount = results.filter((r) => r.status === 'complete').length
 
     if (!isAdmin && profile.subscription_tier === 'free' && successCount > 0) {
-      await admin
+      // Re-fetch to get the latest credits balance, then apply an optimistic-lock
+      // update (eq on old value) to reduce TOCTOU exposure from concurrent requests.
+      const { data: latest } = await admin
         .from('profiles')
-        .update({
-          credits_remaining: Math.max(0, profile.credits_remaining - successCount),
-        })
+        .select('credits_remaining')
         .eq('id', user.id)
+        .single()
+      if (latest) {
+        const newBalance = Math.max(0, latest.credits_remaining - successCount)
+        await admin
+          .from('profiles')
+          .update({ credits_remaining: newBalance })
+          .eq('id', user.id)
+          .eq('credits_remaining', latest.credits_remaining)
+      }
     }
 
     await supabase
