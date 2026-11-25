@@ -166,6 +166,16 @@ export async function POST(
     const slots = buildSlotRequests(body, analysis)
     const slotCount = slots.length
 
+    // Hard cap: never process more slots than the total number of defined slots,
+    // regardless of subscription tier, to prevent cost abuse.
+    const MAX_SLOTS = SLOT_DEFINITIONS.length
+    if (slotCount > MAX_SLOTS) {
+      return NextResponse.json(
+        { error: `Too many slots requested (max ${MAX_SLOTS})` },
+        { status: 400 }
+      )
+    }
+
     if (
       !isAdmin &&
       profile.subscription_tier === 'free' &&
