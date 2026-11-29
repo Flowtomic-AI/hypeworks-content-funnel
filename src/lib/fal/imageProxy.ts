@@ -1,4 +1,5 @@
 import { fal } from '@fal-ai/client'
+import { isSafeUrl } from '@/lib/isSafeUrl'
 
 // In-process URL cache: avoid re-uploading the same source image within a request batch.
 // Capped at 200 entries to prevent unbounded growth in long-lived serverless instances.
@@ -26,6 +27,11 @@ function cacheSet(key: string, value: string): void {
  * to fal.ai storage, and pass back the stable fal.run/files/... URL.
  */
 export async function proxyImageToFalStorage(sourceUrl: string): Promise<string> {
+  // SSRF guard: reject private/internal URLs before fetching
+  if (!isSafeUrl(sourceUrl)) {
+    throw new Error(`Blocked unsafe image URL: ${sourceUrl}`)
+  }
+
   // Already a fal.ai-hosted URL — pass through unchanged
   if (
     sourceUrl.startsWith('https://fal.run/') ||
