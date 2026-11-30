@@ -72,3 +72,44 @@ function isSafeIPv6(host: string): boolean {
 
   return true
 }
+
+/**
+ * fetch() wrapper that validates every redirect hop with isSafeUrl().
+ *
+ * Without this, an attacker can supply a public URL that immediately 302-redirects
+ * to 169.254.169.254 (cloud metadata endpoint). isSafeUrl() on the original URL
+ * passes, but the subsequent fetch follows the redirect to the private address.
+ *
+ * This wrapper uses redirect:'manual' so it sees each 3xx before following it,
+ * validates the Location header, then continues up to maxHops times.
+ */
+export async function safeFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  let currentUrl = url
+  const maxHops = 5
+
+  for (let i = 0; i < maxHops; i++) {
+    const res = await fetch(currentUrl, { ...init, redirect: 'manual' })
+
+    if (res.status < 300 || res.status >= 400) return res
+
+    const location = res.headers.get('location')
+    if (!location) return res
+
+    // Resolve relative Location headers against the current URL
+    let nextUrl: string
+    try {
+      nextUrl = new URL(location, currentUrl).toString()
+    } catch {
+      throw new Error('Blocked: malformed redirect Location header')
+    }
+
+    if (!isSafeUrl(nextUrl)) {
+      throw new Error('Blocked: redirect target is a private or disallowed address')
+    }
+
+    currentUrl = nextUrl
+  }
+
+  // Exhausted hops — do a final non-redirect fetch on whatever URL we landed on
+  return fetch(currentUrl, { ...init, redirect: 'error' })
+}
