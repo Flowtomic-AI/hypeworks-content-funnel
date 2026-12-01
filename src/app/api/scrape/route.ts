@@ -150,7 +150,11 @@ async function scrapeWithFetch(url: string): Promise<string | null> {
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'en-US,en;q=0.9',
       },
-      redirect: 'follow',
+      // 'error' prevents redirect-based SSRF bypass: a public URL could redirect to a
+      // private IP that passed the isSafeUrl() pre-check on the original URL.
+      // Cloudflare and Firecrawl (which handle JS pages) are already tried first;
+      // this fallback only handles simple HTML pages that don't redirect.
+      redirect: 'error',
     })
 
     if (!res.ok) return null
