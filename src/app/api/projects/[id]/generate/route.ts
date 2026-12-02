@@ -24,18 +24,21 @@ interface SlotRequest {
 
 // ─── Build slot requests from body ──────────────────────────────────────────
 
+const MAX_SLOTS = SLOT_DEFINITIONS.length
+
 function buildSlotRequests(
   body: Record<string, unknown>,
   analysis: StrategyAnalysis | null
 ): SlotRequest[] {
-  // New API: explicit slots array
+  // New API: explicit slots array — cap to prevent runaway parallel AI calls
   if (Array.isArray(body.slots) && body.slots.length > 0) {
-    return body.slots as SlotRequest[]
+    return (body.slots as SlotRequest[]).slice(0, MAX_SLOTS)
   }
 
-  // Slot IDs specified
+  // Slot IDs specified — filter out unknown IDs to avoid runtime crash on find()!
   if (Array.isArray(body.slotIds) && body.slotIds.length > 0) {
-    const slotIds = body.slotIds as SlotId[]
+    const validIds = new Set(SLOT_DEFINITIONS.map((s) => s.id))
+    const slotIds = (body.slotIds as SlotId[]).filter((id) => validIds.has(id)).slice(0, MAX_SLOTS)
     return slotIds.map((id) => {
       const def = SLOT_DEFINITIONS.find((s) => s.id === id)!
       const strategy = analysis?.slot_strategy?.find((s) => s.slot_id === id)
