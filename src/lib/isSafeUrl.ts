@@ -36,6 +36,32 @@ export function isSafeUrl(rawUrl: string): boolean {
   return true
 }
 
+/**
+ * SSRF-safe fetch: follows redirects manually, calling isSafeUrl() on each
+ * Location header before continuing. Throws if any hop lands on a disallowed
+ * address (private IP, localhost, etc.), preventing open-redirect bypasses.
+ */
+export async function safeFetch(
+  url: string,
+  init?: RequestInit,
+  maxRedirects = 10
+): Promise<Response> {
+  let currentUrl = url
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const res = await fetch(currentUrl, { ...init, redirect: 'manual' })
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location')
+      if (!location) throw new Error(`Redirect without Location header from ${currentUrl}`)
+      const nextUrl = new URL(location, currentUrl).href
+      if (!isSafeUrl(nextUrl)) throw new Error(`Blocked redirect to disallowed URL: ${nextUrl}`)
+      currentUrl = nextUrl
+    } else {
+      return res
+    }
+  }
+  throw new Error(`Too many redirects (max ${maxRedirects})`)
+}
+
 function isSafeIPv4(a: number, b: number): boolean {
   if (a === 0) return false               // 0.0.0.0/8
   if (a === 10) return false              // 10.0.0.0/8
@@ -48,8 +74,9 @@ function isSafeIPv4(a: number, b: number): boolean {
 }
 
 function isSafeIPv6(host: string): boolean {
-  if (host === '::1') return false                     // loopback
-  if (host.startsWith('fe80:')) return false           // link-local fe80::/10
+  if (host === '::1') return false // loopback
+  // fe80::/10 covers fe80:: through febf:: — check that bytes 1-2 are 0xfe8x–0xfebx
+  if (host.startsWith('fe') && host.length > 2 && '89ab'.includes(host[2])) return false
   if (host.startsWith('fc') || host.startsWith('fd')) return false // ULA fc00::/7
 
   // IPv4-mapped ::ffff:a.b.c.d

@@ -24,18 +24,42 @@ interface SlotRequest {
 
 // ─── Build slot requests from body ──────────────────────────────────────────
 
+const MAX_SLOTS = SLOT_DEFINITIONS.length
+const VALID_SLOT_IDS = new Set(SLOT_DEFINITIONS.map((s) => s.id))
+const VALID_FORMATS = new Set(SLOT_DEFINITIONS.map((s) => s.format))
+
+function validateSlotRequest(raw: unknown): SlotRequest | null {
+  if (!raw || typeof raw !== 'object') return null
+  const s = raw as Record<string, unknown>
+  if (!VALID_SLOT_IDS.has(s.slotId as SlotId)) return null
+  if (!VALID_FORMATS.has(s.format as ImageFormatType)) return null
+  return {
+    slotId: s.slotId as SlotId,
+    format: s.format as ImageFormatType,
+    intent: s.intent as ImageIntent,
+    headline: typeof s.headline === 'string' ? s.headline.slice(0, 200) : undefined,
+    subheadline: typeof s.subheadline === 'string' ? s.subheadline.slice(0, 300) : undefined,
+    copyBrief: typeof s.copyBrief === 'string' ? s.copyBrief.slice(0, 500) : undefined,
+  }
+}
+
 function buildSlotRequests(
   body: Record<string, unknown>,
   analysis: StrategyAnalysis | null
 ): SlotRequest[] {
-  // New API: explicit slots array
+  // New API: explicit slots array — validate each entry and cap count
   if (Array.isArray(body.slots) && body.slots.length > 0) {
-    return body.slots as SlotRequest[]
+    return (body.slots as unknown[])
+      .slice(0, MAX_SLOTS)
+      .map(validateSlotRequest)
+      .filter((s): s is SlotRequest => s !== null)
   }
 
-  // Slot IDs specified
+  // Slot IDs specified — filter unknowns to avoid find()! crash, cap count
   if (Array.isArray(body.slotIds) && body.slotIds.length > 0) {
-    const slotIds = body.slotIds as SlotId[]
+    const slotIds = (body.slotIds as unknown[])
+      .filter((id): id is SlotId => VALID_SLOT_IDS.has(id as SlotId))
+      .slice(0, MAX_SLOTS)
     return slotIds.map((id) => {
       const def = SLOT_DEFINITIONS.find((s) => s.id === id)!
       const strategy = analysis?.slot_strategy?.find((s) => s.slot_id === id)
@@ -50,9 +74,11 @@ function buildSlotRequests(
     })
   }
 
-  // Legacy: formats array — map to default slots
+  // Legacy: formats array — filter unknowns, cap count
   if (Array.isArray(body.formats) && body.formats.length > 0) {
-    const formats = body.formats as ImageFormatType[]
+    const formats = (body.formats as unknown[])
+      .filter((f): f is ImageFormatType => VALID_FORMATS.has(f as ImageFormatType))
+      .slice(0, MAX_SLOTS)
     return formats.map((format) => {
       const def = SLOT_DEFINITIONS.find((s) => s.format === format) ?? SLOT_DEFINITIONS[0]
       const strategy = analysis?.slot_strategy?.find((s) => s.slot_id === def.id)
