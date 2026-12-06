@@ -33,6 +33,9 @@ export async function POST(
         'User-Agent':
           'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
       },
+      // Don't follow redirects: a redirect could bypass the isSafeUrl() guard above by
+      // directing our server to a private IP (e.g. 169.254.169.254 cloud metadata endpoint).
+      redirect: 'error',
     })
 
     if (!response.ok) {
