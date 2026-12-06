@@ -150,7 +150,9 @@ async function scrapeWithFetch(url: string): Promise<string | null> {
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'en-US,en;q=0.9',
       },
-      redirect: 'follow',
+      // 'error' instead of 'follow': a redirect could bypass the isSafeUrl() guard already
+      // applied to the initial URL by silently sending our server to a private IP.
+      redirect: 'error',
     })
 
     if (!res.ok) return null
