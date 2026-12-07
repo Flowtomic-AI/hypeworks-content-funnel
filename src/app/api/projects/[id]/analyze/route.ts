@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { SLOT_DEFINITIONS } from '@/lib/templates/types'
+import { isSafeUrl } from '@/lib/isSafeUrl'
 
 export const maxDuration = 120
 
@@ -156,7 +157,11 @@ async function scoreImages(
   anthropic: Anthropic,
   imageUrls: string[]
 ): Promise<Partial<StrategyAnalysis>> {
-  const imageBlocks: Anthropic.ImageBlockParam[] = imageUrls.slice(0, 5).map((url) => ({
+  // Filter out any private/internal URLs before passing to Claude Vision
+  const safeUrls = imageUrls.filter(isSafeUrl)
+  if (safeUrls.length === 0) return {}
+
+  const imageBlocks: Anthropic.ImageBlockParam[] = safeUrls.slice(0, 5).map((url) => ({
     type: 'image',
     source: { type: 'url', url },
   }))
@@ -171,7 +176,7 @@ async function scoreImages(
           ...imageBlocks,
           {
             type: 'text',
-            text: `You are an Amazon A+ content image quality auditor. Score these ${imageUrls.length} existing product listing images.
+            text: `You are an Amazon A+ content image quality auditor. Score these ${safeUrls.length} existing product listing images.
 
 Return ONLY valid JSON:
 {

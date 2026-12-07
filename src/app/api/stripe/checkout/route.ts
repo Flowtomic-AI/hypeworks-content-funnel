@@ -22,6 +22,16 @@ export async function POST(request: Request) {
     )
   }
 
+  // Validate priceId against known Stripe price IDs to prevent misuse
+  const knownPriceIds = [
+    process.env.STRIPE_PRO_PRICE_ID,
+    process.env.STRIPE_AGENCY_PRICE_ID,
+  ].filter(Boolean)
+
+  if (knownPriceIds.length > 0 && !knownPriceIds.includes(priceId)) {
+    return NextResponse.json({ error: 'Invalid price' }, { status: 400 })
+  }
+
   const { data: profile } = await supabase
     .from('profiles')
     .select('stripe_customer_id')
