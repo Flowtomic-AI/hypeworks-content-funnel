@@ -36,17 +36,18 @@ function buildSlotRequests(
   // Slot IDs specified
   if (Array.isArray(body.slotIds) && body.slotIds.length > 0) {
     const slotIds = body.slotIds as SlotId[]
-    return slotIds.map((id) => {
-      const def = SLOT_DEFINITIONS.find((s) => s.id === id)!
+    return slotIds.flatMap((id) => {
+      const def = SLOT_DEFINITIONS.find((s) => s.id === id)
+      if (!def) return []  // skip unknown slot IDs rather than crashing
       const strategy = analysis?.slot_strategy?.find((s) => s.slot_id === id)
-      return {
+      return [{
         slotId: id,
         format: def.format,
         intent: def.intent,
         headline: strategy?.headline,
         subheadline: strategy?.subheadline,
         copyBrief: strategy?.copy_brief ?? def.defaultBrief,
-      }
+      }]
     })
   }
 
