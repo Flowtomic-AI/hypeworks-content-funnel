@@ -6,6 +6,41 @@
  * ranges, IPv4-mapped IPv6 addresses that resolve to private IPs, and
  * special hostnames (localhost, *.local, *.internal).
  */
+
+const MAX_REDIRECTS = 5
+
+/**
+ * fetch() wrapper that validates every redirect target with isSafeUrl before
+ * following it, preventing SSRF bypass via open-redirect chains.
+ *
+ * Callers must still check isSafeUrl(url) on the original URL before calling.
+ */
+export async function safeFetch(url: string, init?: RequestInit): Promise<Response> {
+  let current = url
+  let hops = 0
+
+  while (hops <= MAX_REDIRECTS) {
+    const res = await fetch(current, { ...init, redirect: 'manual' })
+
+    if (res.status < 300 || res.status >= 400) {
+      return res
+    }
+
+    const location = res.headers.get('location')
+    if (!location) return res
+
+    // Resolve relative redirects against the current URL
+    const next = new URL(location, current).toString()
+    if (!isSafeUrl(next)) {
+      throw new Error(`Redirect to disallowed URL blocked: ${next}`)
+    }
+
+    current = next
+    hops++
+  }
+
+  throw new Error(`Too many redirects fetching ${url}`)
+}
 export function isSafeUrl(rawUrl: string): boolean {
   let url: URL
   try {
