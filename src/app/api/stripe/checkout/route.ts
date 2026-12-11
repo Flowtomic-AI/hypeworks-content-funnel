@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getStripe } from '@/lib/stripe'
 
+const ALLOWED_PRICE_IDS = new Set(
+  [process.env.STRIPE_PRO_PRICE_ID, process.env.STRIPE_AGENCY_PRICE_ID].filter(Boolean)
+)
+
 export async function POST(request: Request) {
   const supabase = await createClient()
 
@@ -18,6 +22,15 @@ export async function POST(request: Request) {
   if (!priceId) {
     return NextResponse.json(
       { error: 'priceId is required' },
+      { status: 400 }
+    )
+  }
+
+  // Only allow price IDs that are explicitly configured for this app.
+  // Prevents callers from using arbitrary/promotional Stripe price IDs.
+  if (!ALLOWED_PRICE_IDS.has(priceId)) {
+    return NextResponse.json(
+      { error: 'Invalid price ID' },
       { status: 400 }
     )
   }
