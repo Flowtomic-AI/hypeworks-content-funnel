@@ -166,6 +166,14 @@ export async function POST(
     const slots = buildSlotRequests(body, analysis)
     const slotCount = slots.length
 
+    // Hard cap: 20 slots per request regardless of tier (8 canonical slots + headroom)
+    if (slotCount > 20) {
+      return NextResponse.json(
+        { error: 'Too many slots requested. Maximum is 20 per request.' },
+        { status: 400 }
+      )
+    }
+
     if (
       !isAdmin &&
       profile.subscription_tier === 'free' &&
