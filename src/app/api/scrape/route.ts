@@ -141,7 +141,7 @@ async function fetchPageContent(url: string): Promise<ScrapeResult> {
 
 // ─── Basic fetch fallback (raw HTML) ────────────────────────────────────────
 
-async function scrapeWithFetch(url: string): Promise<string | null> {
+async function scrapeWithFetch(url: string, hopsLeft = 3): Promise<string | null> {
   try {
     const res = await fetch(url, {
       headers: {
@@ -150,8 +150,16 @@ async function scrapeWithFetch(url: string): Promise<string | null> {
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'en-US,en;q=0.9',
       },
-      redirect: 'follow',
+      // Validate each redirect destination against the SSRF guard before following
+      redirect: 'manual',
     })
+
+    if (res.status >= 300 && res.status < 400) {
+      if (hopsLeft <= 0) return null
+      const location = res.headers.get('location')
+      if (!location || !isSafeUrl(location)) return null
+      return scrapeWithFetch(location, hopsLeft - 1)
+    }
 
     if (!res.ok) return null
     return res.text()
