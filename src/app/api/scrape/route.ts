@@ -142,16 +142,28 @@ async function fetchPageContent(url: string): Promise<ScrapeResult> {
 // ─── Basic fetch fallback (raw HTML) ────────────────────────────────────────
 
 async function scrapeWithFetch(url: string): Promise<string | null> {
+  const BROWSER_HEADERS = {
+    'User-Agent':
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+  }
   try {
-    const res = await fetch(url, {
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9',
-      },
-      redirect: 'follow',
-    })
+    // Use 'manual' redirect to prevent open-redirector SSRF bypass:
+    // validate the Location target with isSafeUrl before following it.
+    const res = await fetch(url, { headers: BROWSER_HEADERS, redirect: 'manual' })
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location')
+      if (!location) return null
+      let target: string
+      try { target = new URL(location, url).href } catch { return null }
+      if (!isSafeUrl(target)) return null
+      // Follow exactly one hop; no further redirects
+      const r2 = await fetch(target, { headers: BROWSER_HEADERS, redirect: 'error' })
+      if (!r2.ok) return null
+      return r2.text()
+    }
 
     if (!res.ok) return null
     return res.text()
