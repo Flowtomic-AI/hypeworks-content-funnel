@@ -1,4 +1,5 @@
 import { fal } from '@fal-ai/client'
+import { isSafeUrl } from '@/lib/isSafeUrl'
 
 // In-process URL cache: avoid re-uploading the same source image within a request batch.
 // Capped at 200 entries to prevent unbounded growth in long-lived serverless instances.
@@ -40,8 +41,13 @@ export async function proxyImageToFalStorage(sourceUrl: string): Promise<string>
   const cached = proxyCache.get(sourceUrl)
   if (cached) return cached
 
-  // Fetch image server-side, spoofing a browser user-agent to bypass Amazon CDN guards
-  const response = await fetch(sourceUrl, {
+  if (!isSafeUrl(sourceUrl)) {
+    throw new Error(`Blocked non-public image URL: ${sourceUrl}`)
+  }
+
+  // Fetch image server-side, spoofing a browser user-agent to bypass Amazon CDN guards.
+  // redirect:'error' prevents open-redirector SSRF bypass (CDN images don't redirect).
+  const response = await fetch(sourceUrl, { redirect: 'error',
     headers: {
       'User-Agent':
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',

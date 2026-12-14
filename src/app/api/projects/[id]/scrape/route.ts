@@ -28,12 +28,24 @@ export async function POST(
   }
 
   try {
-    const response = await fetch(url, {
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
-      },
-    })
+    const fetchHeaders = {
+      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
+    }
+    // Use manual redirect to prevent open-redirector SSRF bypass
+    let response = await fetch(url, { headers: fetchHeaders, redirect: 'manual' })
+
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('location')
+      if (!location) return NextResponse.json({ error: 'Invalid redirect' }, { status: 400 })
+      let target: string
+      try { target = new URL(location, url).href } catch {
+        return NextResponse.json({ error: 'Invalid redirect target' }, { status: 400 })
+      }
+      if (!isSafeUrl(target)) {
+        return NextResponse.json({ error: 'Invalid or disallowed URL' }, { status: 400 })
+      }
+      response = await fetch(target, { headers: fetchHeaders, redirect: 'error' })
+    }
 
     if (!response.ok) {
       return NextResponse.json(
