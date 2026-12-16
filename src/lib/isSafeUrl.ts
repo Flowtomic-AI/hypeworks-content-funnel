@@ -72,3 +72,29 @@ function isSafeIPv6(host: string): boolean {
 
   return true
 }
+
+/**
+ * fetch() wrapper that validates every redirect target through isSafeUrl().
+ * Prevents redirect-based SSRF bypass where an initial safe URL redirects
+ * to an internal address (e.g. 169.254.169.254).
+ */
+export async function safeFetch(
+  url: string,
+  options: RequestInit = {},
+  maxRedirects = 5
+): Promise<Response | null> {
+  let current = url
+  for (let i = 0; i <= maxRedirects; i++) {
+    const res = await fetch(current, { ...options, redirect: 'manual' })
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get('Location')
+      if (!loc) return null
+      const resolved = new URL(loc, current).toString()
+      if (!isSafeUrl(resolved)) return null
+      current = resolved
+      continue
+    }
+    return res
+  }
+  return null
+}
