@@ -22,6 +22,16 @@ export async function POST(request: Request) {
     )
   }
 
+  // Validate priceId against the app's known plans — prevents subscribing at arbitrary Stripe prices
+  const allowedPriceIds = [
+    process.env.STRIPE_PRO_PRICE_ID,
+    process.env.STRIPE_AGENCY_PRICE_ID,
+  ].filter(Boolean)
+
+  if (allowedPriceIds.length > 0 && !allowedPriceIds.includes(priceId)) {
+    return NextResponse.json({ error: 'Invalid plan selected' }, { status: 400 })
+  }
+
   const { data: profile } = await supabase
     .from('profiles')
     .select('stripe_customer_id')
